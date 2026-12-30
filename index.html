@@ -192,11 +192,9 @@
         <h1 class="logo">GOOPU<br>LOOPU</h1>
         <button class="btn play" onclick="openLevels()">JUGAR</button>
         <input type="text" id="room-input" placeholder="CÓDIGO DE SALA" maxlength="6">
-        <div id="color-palette" style="margin:6px 0"></div>
         <button class="btn" id="practice-toggle" onclick="togglePractice()">PRÁCTICA: NO</button>
         <button class="btn" onclick="openSettings()">CONFIGURACIÓN</button>
-        <button class="btn" id="mode-toggle" onclick="toggleMode()">MODO: PC</button>
-    </div>
+            </div>
 
     <!-- MENÚ DE CONFIGURACIÓN -->
     <div id="menu-settings" class="overlay hidden">
@@ -358,11 +356,8 @@
         resize();
         window.addEventListener('resize', resize);
         
-        const savedMode = localStorage.getItem('goopu_mode');
-        if (savedMode === 'mobile') {
-            isMobile = true;
-        }
-        updateModeUI();
+        isMobile = true;
+        document.getElementById('touch-layer').classList.remove('hidden');
         initUI();
 
         document.getElementById('menu-vol-slider').value = menuVolume;
@@ -491,19 +486,6 @@
     }
 
     function initUI() {
-        const pal = document.getElementById('color-palette');
-        pal.innerHTML = '';
-        colors.forEach(c => {
-            const d = document.createElement('div');
-            d.className = 'color-dot'; 
-            d.style.backgroundColor = c;
-            d.onclick = () => { 
-                currentTheme = c; 
-                document.documentElement.style.setProperty('--theme-color', c); 
-            };
-            pal.appendChild(d);
-        });
-
         renderLevelsList();
     }
 
@@ -577,15 +559,35 @@
         document.getElementById('menu-levels').classList.remove('hidden');
     }
 
-    function toggleMode() {
-        isMobile = !isMobile;
-        localStorage.setItem('goopu_mode', isMobile ? 'mobile' : 'pc');
-        updateModeUI();
+    // descarga y lee la canción, con un mensaje distinto según lo que falle
+    function songError(msg) { const e = new Error(msg); e.friendly = true; return e; }
+
+    async function fetchSong(url) {
+        let data;
+        for (let i = 0; i < 3 && !data; i++) {
+            let status = 0;
+            try {
+                const r = await fetch(url);
+                if (r.ok) data = await r.arrayBuffer(); else status = r.status;
+            } catch (e) {}
+            if (data) break;
+            if (i < 2) { await new Promise(res => setTimeout(res, 900)); continue; }
+            if (navigator.onLine === false) throw songError('No hay internet. Conéctate e intenta otra vez.');
+            if (status) throw songError('El servidor de la canción respondió con error ' + status + '. Puede que esté caído o que el link ya no exista.');
+            throw songError('No se pudo descargar la canción. Tu red puede estar bloqueando el servidor: prueba con datos móviles, cambia de Wi-Fi o apaga la VPN y el bloqueador.');
+        }
+        try {
+            return await new Promise((res, rej) => {
+                const p = audioCtx.decodeAudioData(data, res, rej);
+                if (p) p.catch(rej);
+            });
+        } catch (e) {
+            throw songError('La canción se descargó, pero este navegador no pudo leer el audio. Actualiza el celular y abre el juego en Safari o Chrome, no dentro de otra app.');
+        }
     }
 
-    function updateModeUI() {
-        document.getElementById('mode-toggle').innerText = isMobile ? "MODO: CELULAR" : "MODO: PC";
-        document.getElementById('touch-layer').classList.toggle('hidden', !isMobile);
+    function showSongError(e) {
+        alert(e && e.friendly ? e.message : 'La canción cargó, pero falló al crear el nivel. Cierra otras apps y pestañas, recarga e intenta otra vez.\n\nDetalle: ' + (e && e.message));
     }
 
     async function loadSong(url, diff, bpm = 128, wait) {
@@ -599,10 +601,7 @@
         showLoading();
         
         try {
-            const response = await fetch(url);
-            if (!response.ok) throw new Error("Error red");
-            const arrayBuffer = await response.arrayBuffer();
-            audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+            audioBuffer = await fetchSong(url);
             
             setDifficulty(diff);
             await generateNotes();
@@ -616,7 +615,7 @@
 
         } catch (e) {
             loadingSong = false;
-            alert("Error cargando la canción.");
+            showSongError(e);
             resetToMenu();
         }
     }
@@ -770,6 +769,8 @@
     }
 
     function goFull() {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state !== 'running') audioCtx.resume();
         const el = document.documentElement, f = el.requestFullscreen || el.webkitRequestFullscreen;
         if (f && !document.fullscreenElement && !document.webkitFullscreenElement) {
             const r = f.call(el);
@@ -786,13 +787,20 @@
 
     // NIVELES: detecta bombos, claps y hi-hats por bandas de frecuencia
     async function bandHits(type, freq) {
-        const sr = 22050, H = 256;
-        const off = new OfflineAudioContext(1, Math.ceil(audioBuffer.duration * sr), sr);
+        let sr = 22050, H = 256, off;
+        const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        try { off = new OAC(1, Math.ceil(audioBuffer.duration * sr), sr); }
+        catch (e) { sr = 44100; H = 512; off = new OAC(1, Math.ceil(audioBuffer.duration * sr), sr); }
         const src = off.createBufferSource(), a = off.createBiquadFilter(), b = off.createBiquadFilter();
         src.buffer = audioBuffer;
         [a, b].forEach(f => { f.type = type; f.frequency.value = freq; f.Q.value = 0.8; });
         src.connect(a); a.connect(b); b.connect(off.destination); src.start();
-        const d = (await off.startRendering()).getChannelData(0);
+        const rendered = await new Promise((res, rej) => {
+            off.oncomplete = e => res(e.renderedBuffer);
+            const p = off.startRendering();
+            if (p) p.then(res, rej);
+        });
+        const d = rendered.getChannelData(0);
         const n = Math.floor(d.length / H), env = new Float32Array(n), sum = new Float64Array(n + 1);
         let prev = 0;
         const lv = new Float32Array(n);
@@ -847,7 +855,8 @@
     }
 
     async function generateNotes() {
-        const bands = await Promise.all([bandHits('lowpass', 150), bandHits('bandpass', 1800), bandHits('highpass', 7000), bandHits('bandpass', 700)]);
+        const bands = [];
+        for (const [type, f] of [['lowpass', 150], ['bandpass', 1800], ['highpass', 7000], ['bandpass', 700]]) bands.push(await bandHits(type, f));
         const vb = bands.pop(), voice = vb.lv;
         if (!currentBPM) currentBPM = estimateBPM(bands.map(b => b.env));
         const tempo = lockTempo([...bands[0].peaks, ...bands[1].peaks], currentBPM);
@@ -972,10 +981,8 @@
         try {
             if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
             await audioCtx.resume();
-            const r = await fetch(lvl.url);
-            if (!r.ok) throw new Error('red');
-            audioBuffer = await audioCtx.decodeAudioData(await r.arrayBuffer());
-        } catch (e) { loadingSong = false; alert('Error cargando la canción.'); resetToMenu(); return; }
+            audioBuffer = await fetchSong(lvl.url);
+        } catch (e) { loadingSong = false; showSongError(e); resetToMenu(); return; }
         loadingSong = false; vizOn = true; hideAllOverlays();
         document.getElementById('layer-countdown').classList.add('hidden');
         document.getElementById('hud').style.display = 'none';
@@ -1357,7 +1364,6 @@
         document.getElementById('layer-defeat').classList.add('hidden');
         
         showMain();
-        updateModeUI();
         startMenuMusic();
     }
 
