@@ -191,12 +191,9 @@
     <div id="menu-main" class="overlay">
         <h1 class="logo">GOOPU<br>LOOPU</h1>
         <button class="btn play" onclick="openLevels()">JUGAR</button>
-        <button class="btn" onclick="document.getElementById('audio-upload').click()">SUBIR MI MÚSICA</button>
-        <input type="file" id="audio-upload" accept="audio/*" class="hidden">
-        <input type="number" id="bpm-input" placeholder="BPM (vacío = auto)" min="50" max="220">
         <input type="text" id="room-input" placeholder="CÓDIGO DE SALA" maxlength="6">
         <div id="color-palette" style="margin:6px 0"></div>
-        <button class="btn" onclick="openLyrics()">LETRAS DE CANCIONES</button>
+        <button class="btn" id="practice-toggle" onclick="togglePractice()">PRÁCTICA: NO</button>
         <button class="btn" onclick="openSettings()">CONFIGURACIÓN</button>
         <button class="btn" id="mode-toggle" onclick="toggleMode()">MODO: PC</button>
     </div>
@@ -224,21 +221,6 @@
         <p style="font-size:0.8rem; color:#fff; margin-bottom:10px;">(Asegúrense de elegir la misma en multijugador)</p>
         <div class="song-grid" id="levels-list"></div>
         <button class="btn" style="margin-top:20px; border-color:#fff; color:#fff;" onclick="showMain()">VOLVER</button>
-    </div>
-
-    <div id="menu-diff" class="overlay hidden">
-        <h2>DIFICULTAD</h2>
-        <button class="btn" data-d="easy">FÁCIL</button>
-        <button class="btn" data-d="medium">MEDIA</button>
-        <button class="btn" data-d="hard">DIFÍCIL</button>
-    </div>
-
-    <div id="menu-lyrics" class="overlay hidden">
-        <h2>LETRAS</h2>
-        <select id="lyr-song" onchange="loadLyricsText()"></select>
-        <textarea id="lyr-text" placeholder="Pega la letra. Con tiempos (formato LRC) queda sincronizada:&#10;[00:12.50] Primera frase&#10;[00:15.80] Segunda frase"></textarea>
-        <button class="btn play" onclick="saveLyrics()">GUARDAR</button>
-        <button class="btn" onclick="showMain()">VOLVER</button>
     </div>
 
     <!-- MENÚ DE PAUSA -->
@@ -331,11 +313,12 @@
 
     // CANCIONES CON CONFIGURACIÓN DE PARÁMETROS Y TEMPO GRID
     const levels = [
-        { id: 1, name: "Camuflash", difficulty: "hard", bpm: 140, url: "https://files.catbox.moe/8kcoq7.mp3" },
-        { id: 2, name: "Miau", difficulty: "medium", bpm: 125, url: "https://files.catbox.moe/3ymop1.mp3" },
-        // PASSIONFRUIT: Usa rejilla matemática basada en pulso (beatGrid) para sincronización perfecta
-        { id: 3, name: "Passionfruit", difficulty: "easy", bpm: 118, url: "https://files.catbox.moe/3i0yh1.mp3", beatGrid: true, offset: 0.65 },
-        { id: 5, name: "Low Rider", difficulty: "hard", bpm: 135, url: "https://files.catbox.moe/f6bsw0.mp3" }
+        { id: 11, colors: ['#ff3b3b', '#ffa01f', '#ffe62e', '#3be84a'], name: "One More Time - Daft Punk", difficulty: "medium", bpm: 123, url: "https://files.catbox.moe/rwnxu6.m4a" },
+        { id: 12, colors: ['#ff1f1f', '#ff7a00', '#ff7a00', '#ff1f1f'], name: "The 6th Gate - D-Devils", difficulty: "hard", bpm: 0, url: "https://files.catbox.moe/3m3jnp.m4a" },
+        { id: 13, colors: ['#ff2d95', '#00e5ff', '#ff2d95', '#00e5ff'], name: "90/60/90 - Neton Vega y Myke Towers", difficulty: "hard", nps: 4, bpm: 0, url: "https://files.catbox.moe/e79al0.m4a" },
+        { id: 14, colors: ['#ffb347', '#57d6ff', '#57d6ff', '#ffb347'], name: "Sin Dormir - Slow Jamz", difficulty: "medium", nps: 3.5, bpm: 0, url: "https://files.catbox.moe/k2waqj.m4a" },
+        { id: 15, name: "Grand - Mac Miller", difficulty: "visual", visual: true, url: "https://files.catbox.moe/85z357.m4a" },
+        { id: 16, colors: ['#4fd8ff', '#9a6bff', '#9a6bff', '#4fd8ff'], name: "Atmosphere - Fisher y Kita Alexander", difficulty: "hard", bpm: 0, url: "https://files.catbox.moe/rral8j.m4a" }
     ];
 
     const colors = ['#00ffff', '#ff0055', '#00ff66', '#aa00ff', '#ffcc00'];
@@ -546,9 +529,11 @@
                 </div>
                 <span class="diff-tag" style="background:${color}">${lvl.difficulty}</span>
             `;
+            if (lvl.visual) d.querySelector('div div:last-child').innerText = 'Para escuchar y mirar';
             d.onclick = () => {
+                goFull();
                 currentLevel = lvl;
-                isMultiplayer ? hostSong(lvl) : loadSong(lvl.url, lvl.difficulty, lvl.bpm);
+                lvl.visual ? playViz(lvl) : isMultiplayer ? hostSong(lvl) : loadSong(lvl.url, lvl.difficulty, lvl.bpm);
             };
             list.appendChild(d);
         });
@@ -559,8 +544,6 @@
         document.getElementById('menu-levels').classList.add('hidden');
         document.getElementById('menu-settings').classList.add('hidden');
         document.getElementById('menu-pause').classList.add('hidden');
-        document.getElementById('menu-diff').classList.add('hidden');
-        document.getElementById('menu-lyrics').classList.add('hidden');
     }
 
     function showMain() {
@@ -575,6 +558,7 @@
     }
 
     function openLevels() {
+        goFull();
         const inputCode = document.getElementById('room-input').value.trim();
         if(inputCode !== "") {
             isMultiplayer = true;
@@ -637,40 +621,7 @@
         }
     }
 
-    document.getElementById('audio-upload').onchange = async (e) => {
-        if(!e.target.files[0]) return;
-        
-        stopMenuMusic();
-        currentLevel = null;
-
-        currentBPM = Number(document.getElementById('bpm-input').value) || 0;
-        hideAllOverlays();
-        showLoading();
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const file = e.target.files[0];
-        const arrayBuffer = await file.arrayBuffer();
-        audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-        
-        e.target.value = '';
-        setDifficulty(await askDifficulty());
-        await generateNotes();
-        hideAllOverlays();
-        
-        const inputCode = document.getElementById('room-input').value.trim();
-        if(inputCode !== "") {
-            isMultiplayer = true;
-            currentRoom = inputCode;
-            socket.emit("join-room", currentRoom);
-            document.getElementById('rival-display').classList.remove('hidden');
-            document.getElementById('final-rival-container').classList.remove('hidden');
-        } else {
-            isMultiplayer = false;
-            document.getElementById('rival-display').classList.add('hidden');
-            document.getElementById('final-rival-container').classList.add('hidden');
-        }
-        
-        startCountdown();
-    };
+    
 
     let loadingSong = false;
     const got = {};
@@ -700,7 +651,7 @@
         if (m.from === socket.id) return;
         if (m.type !== 'song') { got[m.type] = true; return; }
         const lvl = levels.find(l => l.id === m.id);
-        if (!lvl || loadingSong || breaking || isPlaying || isPaused) return;
+        if (!lvl || vizOn || loadingSong || breaking || isPlaying || isPaused) return;
         got.go = false;
         currentLevel = lvl;
         document.getElementById('layer-results').classList.add('hidden');
@@ -812,99 +763,25 @@
         })(t0);
     }
 
-    function askDifficulty() {
-        hideAllOverlays();
-        document.getElementById('layer-countdown').classList.add('hidden');
-        const box = document.getElementById('menu-diff');
-        box.classList.remove('hidden');
-        return new Promise(res => box.querySelectorAll('button').forEach(b => b.onclick = () => {
-            hideAllOverlays(); showLoading(); res(b.dataset.d);
-        }));
+    let practice = false;
+    function togglePractice() {
+        practice = !practice;
+        document.getElementById('practice-toggle').innerText = 'PRÁCTICA: ' + (practice ? 'SÍ' : 'NO');
     }
 
-    // LETRAS
-    const lyrKey = id => 'goopu_lyr_' + id;
-    function openLyrics() {
-        hideAllOverlays();
-        const sel = document.getElementById('lyr-song');
-        sel.innerHTML = levels.map(l => `<option value="${l.id}">${l.name}</option>`).join('') + '<option value="custom">Mi canción subida</option>';
-        document.getElementById('menu-lyrics').classList.remove('hidden');
-        loadLyricsText();
-    }
-    function loadLyricsText() {
-        document.getElementById('lyr-text').value = localStorage.getItem(lyrKey(document.getElementById('lyr-song').value)) || '';
-    }
-    function saveLyrics() {
-        localStorage.setItem(lyrKey(document.getElementById('lyr-song').value), document.getElementById('lyr-text').value);
-        showMain();
-    }
-
-    function prepareLyrics() {
-        const raw = localStorage.getItem(lyrKey(currentLevel ? currentLevel.id : 'custom')) || '';
-        const rows = raw.split('\n').map(r => r.trim()).filter(Boolean);
-        const timed = [];
-        rows.forEach(r => {
-            const m = r.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)/);
-            if (m) timed.push({ t: Number(m[1]) * 60 + Number(m[2]), text: m[3].trim() });
-        });
-        const gap = (audioBuffer.duration - 13) / Math.max(1, rows.length);
-        lyrics = timed.length ? timed.sort((a, b) => a.t - b.t) : rows.map((text, i) => ({ t: 8 + i * gap, text }));
-    }
-
-    function drawLyrics(now) {
-        let i = lyrics.length - 1;
-        while (i >= 0 && lyrics[i].t > now) i--;
-        if (i < 0 || !lyrics[i].text) return;
-        const line = lyrics[i], end = Math.min(lyrics[i + 1] ? lyrics[i + 1].t : Infinity, line.t + 6);
-        if (now > end) return;
-        const words = line.text.split(' '), step = Math.min(0.3, (end - line.t) * 0.7 / words.length);
-        const size = Math.min(40, canvas.width * 0.085), style = i % 3;
-        ctx.save();
-        ctx.font = `${size}px Bungee, sans-serif`;
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-        const out = [[]];
-        words.forEach((word, n) => {
-            const row = out[out.length - 1];
-            if (row.length && ctx.measureText([...row.map(x => x.word), word].join(' ')).width > canvas.width * 0.85) out.push([]);
-            out[out.length - 1].push({ word, n });
-        });
-        ctx.translate(canvas.width / 2 + Math.sin(now * 1.3) * 12, canvas.height * 0.4 + Math.sin(now * 2) * 12);
-        ctx.rotate([-0.05, 0.04, -0.02][style]);
-        const space = ctx.measureText(' ').width;
-        out.forEach((row, r) => {
-            const total = ctx.measureText(row.map(x => x.word).join(' ')).width;
-            let x = -total / 2;
-            row.forEach(({ word, n }) => {
-                const ww = ctx.measureText(word).width, age = now - line.t - n * step;
-                if (age > 0) {
-                    const pop = 1 + Math.max(0, 0.15 - age) * 4, active = age < step;
-                    ctx.save();
-                    ctx.translate(x + ww / 2, r * size * 1.35);
-                    ctx.scale(pop, pop);
-                    ctx.globalAlpha = 0.92;
-                    if (style === 1) {
-                        ctx.fillStyle = active ? currentTheme : '#fff';
-                        ctx.fillRect(-ww / 2 - 5, -size * 0.65, ww + 10, size * 1.25);
-                        ctx.fillStyle = '#12062b';
-                    } else {
-                        ctx.lineWidth = 6; ctx.strokeStyle = '#12062b'; ctx.strokeText(word, 0, 0);
-                        ctx.shadowColor = currentTheme; ctx.shadowBlur = style ? 0 : 18;
-                        ctx.fillStyle = active ? (style ? '#ff3fa4' : currentTheme) : (style ? '#ffe44d' : '#fff');
-                    }
-                    ctx.fillText(word, 0, 0);
-                    ctx.restore();
-                }
-                x += ww + space;
-            });
-        });
-        ctx.restore();
+    function goFull() {
+        const el = document.documentElement, f = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (f && !document.fullscreenElement && !document.webkitFullscreenElement) {
+            const r = f.call(el);
+            if (r) r.catch(() => {});
+        }
     }
 
     function setDifficulty(diff) {
         difficultyMode = diff;
-        if (diff === 'easy') { noteSpeed = 500; noteShape = 'circle'; } 
+        if (diff === 'easy') { noteSpeed = 750; noteShape = 'rect'; } 
         else if (diff === 'medium') { noteSpeed = 750; noteShape = 'rect'; } 
-        else if (diff === 'hard') { noteSpeed = 1000; noteShape = 'diamond'; }
+        else if (diff === 'hard') { noteSpeed = 1000; noteShape = 'rect'; }
     }
 
     // NIVELES: detecta bombos, claps y hi-hats por bandas de frecuencia
@@ -954,67 +831,422 @@
         return Math.round(bpm);
     }
 
+    let chart = { lv: [], ph: 0, bar: 2, scroll: [0, 0] };
+
+    // ajusta el tempo exacto y el primer golpe
+    function lockTempo(peaks, base) {
+        let best = { m: -1 };
+        for (let bpm = base - 4; bpm <= base + 4; bpm += 0.02) {
+            const w = 2 * Math.PI * bpm / 60;
+            let re = 0, im = 0;
+            for (const p of peaks) { re += p.s * Math.cos(w * p.t); im += p.s * Math.sin(w * p.t); }
+            const m = re * re + im * im;
+            if (m > best.m) best = { m, bpm, ph: Math.atan2(im, re) / w };
+        }
+        return best;
+    }
+
     async function generateNotes() {
-        const cfg = { easy: [0.42, 1.6], medium: [0.25, 2.6], hard: [0.15, 4] }[difficultyMode];
         const bands = await Promise.all([bandHits('lowpass', 150), bandHits('bandpass', 1800), bandHits('highpass', 7000), bandHits('bandpass', 700)]);
-        const voice = bands.pop().lv;
+        const vb = bands.pop(), voice = vb.lv;
         if (!currentBPM) currentBPM = estimateBPM(bands.map(b => b.env));
-        const weight = [1, 1.2, difficultyMode === 'easy' ? 0.4 : 0.75];
-        const all = bands.flatMap((b, k) => b.peaks.map(p => ({ t: p.t, s: p.s * weight[k] })))
-            .filter(p => p.t >= 1.8 && p.t < audioBuffer.duration - 0.3);
+        const tempo = lockTempo([...bands[0].peaks, ...bands[1].peaks], currentBPM);
+        currentBPM = tempo.bpm;
+        const beat = 60 / currentBPM, step = beat / 4, len = audioBuffer.duration;
+        const ph = ((tempo.ph % beat) + beat) % beat;
+        const total = Math.floor((len - ph - 0.3) / step);
+        const slots = Array.from({ length: total }, () => ({ b: [0, 0, 0], t: null, best: 0 }));
+        bands.forEach((band, k) => band.peaks.forEach(p => {
+            const sl = slots[Math.round((p.t - ph) / step)];
+            if (!sl) return;
+            sl.b[k] = Math.max(sl.b[k], p.s);
+            if (p.s > sl.best) { sl.best = p.s; sl.t = p.t; }
+        }));
 
-        // premia los golpes que caen sobre el pulso (fase calculada cada 8 s)
-        const beat = 60 / currentBPM;
-        for (let w = 0; w < audioBuffer.duration; w += 8) {
-            const part = all.filter(p => p.t >= w && p.t < w + 8);
-            const near = (p, ph) => { const x = (((p.t - ph) / beat) % 1 + 1) % 1; return Math.min(x, 1 - x) < 0.1; };
-            let ph = 0, top = 0;
-            for (let c = 0; c < beat; c += 0.012) {
-                const v = part.reduce((a, p) => a + (near(p, c) ? p.s : 0), 0);
-                if (v > top) { top = v; ph = c; }
+        vb.peaks.forEach(p => { const sl = slots[Math.round((p.t - ph) / step)]; if (sl && p.s > (sl.v || 0)) { sl.v = p.s; sl.vt = p.t; } });
+
+        // intensidad de cada compás: calma, media o drop
+        const data = audioBuffer.getChannelData(0), sr = audioBuffer.sampleRate;
+        const bars = Math.ceil(total / 16), rms = [], kick = [];
+        for (let b = 0; b < bars; b++) {
+            const from = Math.floor((ph + b * beat * 4) * sr), to = Math.min(data.length, from + Math.floor(beat * 4 * sr));
+            let sum = 0, n = 0;
+            for (let i = from; i < to; i += 4) { sum += data[i] * data[i]; n++; }
+            rms.push(Math.sqrt(sum / (n || 1)));
+            kick.push(slots.slice(b * 16, b * 16 + 16).reduce((a, x) => a + x.b[0], 0));
+        }
+        const top = a => [...a].sort((x, y) => x - y)[Math.floor(a.length * 0.9)] || 1;
+        const rr = top(rms), kr = top(kick);
+        const lv = rms.map((v, i) => 0.6 * Math.min(1, v / rr) + 0.4 * Math.min(1, kick[i] / kr)).map(v => v > 0.82 ? 2 : v > 0.55 ? 1 : 0);
+        for (let i = 1; i < lv.length - 1; i++) if (lv[i - 1] === lv[i + 1]) lv[i] = lv[i - 1];
+
+        // patrón por compás, repetido por frases de 4 compases
+        const d = { easy: 0, medium: 1, hard: 2 }[difficultyMode];
+        const nps = currentLevel && currentLevel.nps;
+        let every = [[2, 4, 4], [2, 2, 2], [2, 2, 1]][d], amount = [[3, 3, 4], [5, 5, 6], [6, 7, 9]][d];
+        if (nps) { every = [2, 1, 1]; amount = [0.85, 1, 1.15].map(k => Math.round(nps * k * beat * 4)); }
+        const score = slots.map((x, i) => x.b[0] + x.b[1] * 1.2 + x.b[2] * 0.7 + (i % 16 === 0 ? 0.4 : i % 4 === 0 ? 0.25 : i % 2 === 0 ? 0.1 : 0));
+        let lane = 1, dir = 1, hand = 0, prev = -9;
+        notes = [];
+        const add = (time, l) => notes.push({ time, lane: l, hit: false, missed: false });
+        for (let b = 0; b < bars; b++) {
+            if (rms[b] < rr * 0.12) continue;
+            const cand = [];
+            for (let j = 0; j < 16; j += every[lv[b]]) {
+                const i = b * 16 + j, x = slots[i];
+                const calm = lv[b] === 0;
+                if (!x || !(x.best > 0.25 || (nps && j % 2 === 0) || (calm && (x.v > 0.2 || j % 8 === 0)) || (lv[b] === 2 && j % 4 === 0))) continue;
+                const same = [0, 1, 2, 3].map(k => score[(b - b % 4 + k) * 16 + j] || 0);
+                cand.push({ x, j, t: (calm ? x.vt : null) ?? x.t ?? ph + i * step, v: (calm ? x.v || 0 : 0) + 0.6 * score[i] + 0.1 * same.reduce((a, v) => a + v, 0) });
             }
-            part.forEach(p => { if (near(p, ph)) p.s *= 1.5; });
+            cand.sort((a, c) => c.v - a.v).slice(0, amount[lv[b]]).sort((a, c) => a.j - c.j).forEach(({ x, j, t }) => {
+                if (t < 1.8 || t - prev < 0.1) return;
+                if (t - prev <= beat * 0.55) {           // escalera
+                    if (lane + dir < 0 || lane + dir > 3) dir = -dir;
+                    lane += dir;
+                } else {                                 // bombo izquierda, clap derecha, hi-hat centro
+                    const pair = x.b[0] >= x.b[1] && x.b[0] >= x.b[2] ? [0, 1] : x.b[1] >= x.b[2] ? [2, 3] : [1, 2];
+                    hand ^= 1;
+                    lane = pair[hand] === lane ? pair[hand ^ 1] : pair[hand];
+                    dir = lane < 2 ? 1 : -1;
+                }
+                add(t, lane);
+                if (d && lv[b] === 2 && j % (d === 2 ? 4 : 16) === 0 && x.b[0] + x.b[1] > 0.8) add(t, (lane + 2) % 4);
+                prev = t;
+            });
         }
 
-        const picked = [], count = {};
-        all.sort((a, b) => b.s - a.s).forEach(p => {
-            const w = Math.floor(p.t / 4);
-            if (p.s < 0.2 || (count[w] || 0) >= cfg[1] * 4) return;
-            if (picked.some(t => Math.abs(t - p.t) < cfg[0])) return;
-            picked.push(p.t); count[w] = (count[w] || 0) + 1;
-        });
-        if (picked.length < 10) {
-            picked.length = 0;
-            for (let t = 2; t < audioBuffer.duration - 1; t += beat) picked.push(t);
-        }
-
-        // carriles con semilla: la misma canción da el mismo nivel a los dos jugadores
-        let seed = Math.round(audioBuffer.duration * 100), last = -1;
-        const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-        notes = picked.sort((a, b) => a - b).map(time => {
-            let lane = Math.floor(rnd() * (last < 0 ? 4 : 3));
-            if (last >= 0 && lane >= last) lane++;
-            last = lane;
-            return { time, lane, hit: false, missed: false };
-        });
-
-        // notas largas: solo en huecos sin otros golpes, máximo 1 tiempo
+        // notas largas en huecos, máximo 1 tiempo
         const fps = 22050 / 256, half = beat / 2;
-        const sustain = t => {
-            const i = Math.floor(t * fps), base = Math.max(...voice.subarray(i, i + 9));
-            let j = i + 9;
-            while (j < voice.length - 5 && j - i < 1.2 * fps && voice.subarray(j, j + 5).reduce((a, v) => a + v, 0) / 5 > base * 0.75) j++;
-            return base > 0.5 ? (j - i) / fps : 0;
-        };
         let nextHold = 0;
         notes.forEach((n, k) => {
-            if (n.time < nextHold) return;
-            const gap = (notes[k + 1] ? notes[k + 1].time : audioBuffer.duration) - n.time - 0.15;
-            const steps = Math.min(2, Math.floor(Math.min(sustain(n.time), gap) / half));
-            if (steps * half >= 0.3) { n.dur = steps * half; nextHold = n.time + 4; }
+            if (n.time < nextHold || !notes[k + 1]) return;
+            const i = Math.floor(n.time * fps), base = Math.max(...voice.subarray(i, i + 9));
+            let j = i + 9;
+            while (j < voice.length - 5 && j - i < 1.2 * fps && voice.subarray(j, j + 5).reduce((a, v) => a + v, 0) / 5 > base * 0.75) j++;
+            const steps = Math.min(2, Math.floor(Math.min((j - i) / fps, notes[k + 1].time - n.time - 0.15) / half));
+            if (base > 0.5 && steps * half >= 0.3) { n.dur = steps * half; nextHold = n.time + (lv[Math.floor((n.time - ph) / (beat * 4))] ? 4 : 2); }
         });
-        // difícil: cada 10 notas cae una doble
-        if (difficultyMode === 'hard') notes = notes.flatMap((n, k) => k % 10 === 9 && !n.dur ? [n, { ...n, lane: (n.lane + 2) % 4 }] : [n]);
+
+        // velocidad variable: lenta en calma, rápida en el drop
+        const speed = [0.98, 1.1, 1.35], scroll = new Float32Array(Math.ceil((len + 6) / 0.05));
+        let v = speed[lv[0] || 0];
+        for (let i = 1; i < scroll.length; i++) {
+            const b = Math.max(0, Math.min(bars - 1, Math.floor((i * 0.05 + 0.8 - ph) / (beat * 4))));
+            v += (speed[lv[b]] - v) * 0.07;
+            scroll[i] = scroll[i - 1] + v * 0.05;
+        }
+        chart = { lv, ph, bar: beat * 4, scroll };
+    }
+
+    function scrollAt(t) {
+        const s = chart.scroll, x = t / 0.05, i = Math.min(s.length - 2, Math.floor(x));
+        return t < 0 ? t : s[i] + (s[i + 1] - s[i]) * (x - i);
+    }
+
+    function drawTile(x, y, c) {
+        const hw = LANE_WIDTH * 0.4;
+        const path = dy => {
+            ctx.beginPath();
+            if (noteShape === 'circle') ctx.arc(x, y + dy, 28, 0, Math.PI * 2);
+            else if (noteShape === 'diamond') { ctx.moveTo(x, y + dy - 30); ctx.lineTo(x + 30, y + dy); ctx.lineTo(x, y + dy + 30); ctx.lineTo(x - 30, y + dy); ctx.closePath(); }
+            else ctx.roundRect ? ctx.roundRect(x - hw, y + dy - 22, hw * 2, 44, 12) : ctx.rect(x - hw, y + dy - 22, hw * 2, 44);
+        };
+        path(15); ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fill();
+        path(8); ctx.fillStyle = c; ctx.fill(); ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fill();
+        const g = ctx.createLinearGradient(0, y - 26, 0, y + 26);
+        g.addColorStop(0, '#fff'); g.addColorStop(0.45, c); g.addColorStop(1, c);
+        path(0); ctx.fillStyle = g; ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.stroke();
+        ctx.save(); ctx.clip();
+        ctx.fillStyle = 'rgba(255,255,255,.4)'; ctx.fillRect(x - hw + 7, y - 17, hw * 2 - 14, 7);
+        ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.fillRect(x - hw, y + 9, hw * 2, 24);
+        ctx.restore();
+    }
+
+    let vizOn = false;
+    async function playViz(lvl) {
+        if (loadingSong) return;
+        loadingSong = true; stopMenuMusic(); hideAllOverlays(); showLoading();
+        document.getElementById('countdown-text').innerText = 'Cargando…';
+        try {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            await audioCtx.resume();
+            const r = await fetch(lvl.url);
+            if (!r.ok) throw new Error('red');
+            audioBuffer = await audioCtx.decodeAudioData(await r.arrayBuffer());
+        } catch (e) { loadingSong = false; alert('Error cargando la canción.'); resetToMenu(); return; }
+        loadingSong = false; vizOn = true; hideAllOverlays();
+        document.getElementById('layer-countdown').classList.add('hidden');
+        document.getElementById('hud').style.display = 'none';
+        const src = audioCtx.createBufferSource(), an = audioCtx.createAnalyser(), gain = audioCtx.createGain();
+        an.fftSize = 256; src.buffer = audioBuffer; gain.gain.value = gameVolume;
+        src.connect(an); an.connect(gain); gain.connect(audioCtx.destination);
+        const btn = document.createElement('button');
+        btn.innerText = '✕';
+        btn.style.cssText = 'position:fixed;top:14px;left:14px;z-index:200;width:44px;height:44px;border-radius:50%;border:1px solid #fff8;background:#0006;color:#fff;font-size:1.1rem';
+        document.body.appendChild(btn);
+        const freq = new Uint8Array(an.frequencyBinCount), t0 = audioCtx.currentTime;
+        let bass = 0;
+        const stop = () => { if (!vizOn) return; vizOn = false; src.stop(); btn.remove(); resetToMenu(); };
+        btn.onclick = stop; src.onended = stop; src.start();
+        (function frame() {
+            if (!vizOn) return;
+            an.getByteFrequencyData(freq);
+            bass += ((freq[1] + freq[2] + freq[3]) / 765 - bass) * 0.12;
+            canvas.width = canvas.clientWidth || innerWidth; canvas.height = canvas.clientHeight || innerHeight;
+            const t = audioCtx.currentTime - t0;
+            drawGrand(t, bass, freq);
+            requestAnimationFrame(frame);
+        })();
+    }
+
+    function drawGrand(t, bass, freq) {
+        const w = canvas.width, h = canvas.height, prog = t / audioBuffer.duration;
+        const hue = 345 - Math.sin(prog * Math.PI) * 95, hz = h * 0.72;
+        const glow = (x, y, r, c, a) => {
+            const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+            g.addColorStop(0, c); g.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.globalAlpha = a; ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2); ctx.globalAlpha = 1;
+        };
+        const dot = (x, y, r, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); };
+        const sky = ctx.createLinearGradient(0, 0, 0, hz);
+        sky.addColorStop(0, `hsl(${hue - 90},60%,9%)`); sky.addColorStop(0.6, `hsl(${hue - 30},48%,32%)`); sky.addColorStop(1, `hsl(${hue + 30},85%,68%)`);
+        ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < 90; i++) { ctx.globalAlpha = 0.2 + 0.7 * Math.abs(Math.sin(t * 0.8 + i)); dot((i * 137.5) % w, (i * 61.8) % (h * 0.5), i % 9 ? 1 : 2.2, '#fff'); }
+        const mx = w / 2, my = h * 0.3, R = w * 0.17 + bass * 18;
+        glow(mx, my, R * 3, '#ffd9ec', 0.55 + bass * 0.3);
+        dot(mx, my, R, '#fff1e6');
+        ctx.strokeStyle = '#ffd1e8'; ctx.lineWidth = 2; ctx.globalAlpha = 0.7;
+        ctx.beginPath();
+        for (let i = 0; i <= 96; i++) {
+            const a = i / 96 * Math.PI * 2 + t * 0.1, r = R + 14 + freq[Math.abs(48 - i)] * 0.14;
+            ctx.lineTo(mx + Math.cos(a) * r, my + Math.sin(a) * r);
+        }
+        ctx.stroke();
+        for (let i = 0; i < 9; i++) glow(((i * 131 + t * (6 + i % 3 * 3)) % (w + 240)) - 120, h * (0.42 + (i % 4) * 0.07), 90 + i % 3 * 30, `hsl(${hue + 20},90%,78%)`, 0.3);
+        const sea = ctx.createLinearGradient(0, hz, 0, h);
+        sea.addColorStop(0, `hsl(${hue},55%,42%)`); sea.addColorStop(1, `hsl(${hue - 90},60%,7%)`);
+        ctx.globalAlpha = 1; ctx.fillStyle = sea; ctx.fillRect(0, hz, w, h - hz);
+        ctx.fillStyle = '#ffe3ef';
+        for (let i = 0; i < 16; i++) { const wd = w * (0.06 + i * 0.012) * (1 + bass); ctx.globalAlpha = 0.5 - i * 0.025; ctx.fillRect(mx - wd / 2 + Math.sin(t + i) * 10, hz + 6 + i * h * 0.017, wd, 2); }
+        for (let i = 0; i < 24; i++) {
+            const y = h - ((t * (12 + i % 5 * 6) + i * 97) % (h * 1.1)), x = (i * 89) % w + Math.sin(t * 0.6 + i) * 22;
+            glow(x, y, 16 + bass * 14, '#ffb45e', 0.8); ctx.globalAlpha = 0.9; dot(x, y, 2.5, '#fff3d0');
+        }
+        ctx.globalAlpha = 1; ctx.fillStyle = '#0c0614';
+        ctx.beginPath(); ctx.moveTo(0, h); ctx.lineTo(0, h * 0.86); ctx.quadraticCurveTo(w * 0.28, h * 0.78, w * 0.7, h); ctx.fill();
+        const px = w * 0.24, py = h * 0.825;
+        dot(px, py - 37, 9, '#0c0614');
+        ctx.beginPath(); ctx.moveTo(px - 13, py + 6); ctx.quadraticCurveTo(px - 12, py - 30, px + 2, py - 28); ctx.lineTo(px + 8, py - 6); ctx.lineTo(px + 24, py - 14); ctx.lineTo(px + 34, py + 8); ctx.fill();
+        for (let i = 0; i < 70; i++) { const x = i / 70 * w * 0.66, base = h * 0.86 + Math.pow(x / (w * 0.7), 2) * h * 0.13; ctx.strokeStyle = '#0c0614'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, base + 4); ctx.quadraticCurveTo(x, base - 8, x + Math.sin(t * 1.5 + i) * 7, base - 12 - i % 5 * 4); ctx.stroke(); }
+        ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(w * 0.04, h * 0.88); ctx.quadraticCurveTo(w * 0.1, h * 0.7, w * 0.02, h * 0.6); ctx.stroke();
+        for (let i = 0; i < 26; i++) dot(w * 0.04 + Math.cos(i * 2.4) * (i % 7) * 11, h * 0.6 + Math.sin(i * 2.4) * (i % 5) * 9 + Math.sin(t + i) * 2, 12, '#160a20');
+        for (let i = 0; i < 18; i++) { const k = (t * (0.05 + i % 4 * 0.012) + i * 0.13) % 1; dot(w * 0.05 + k * w * 0.8 + Math.sin(t + i) * 14, h * 0.6 + k * h * 0.4, 2.5, '#ffa8c8'); }
+        for (let i = 0; i < 4; i++) { const x = (t * 16 + i * 34) % (w + 60) - 30, y = h * 0.16 + i * 11, f = Math.sin(t * 6 + i) * 4; ctx.strokeStyle = '#1b0f2a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - 7, y - f); ctx.lineTo(x, y); ctx.lineTo(x + 7, y - f); ctx.stroke(); }
+        const sh = (t % 9) / 1.4;
+        if (sh < 1) { ctx.strokeStyle = '#fff'; ctx.globalAlpha = 1 - sh; ctx.beginPath(); ctx.moveTo(w * (0.9 - sh), h * (0.06 + sh * 0.2)); ctx.lineTo(w * (0.98 - sh), h * (0.04 + sh * 0.2)); ctx.stroke(); }
+        const left = audioBuffer.duration - t, a = t < 9 ? Math.min(1, t / 2, (9 - t) / 2) : left < 16 ? Math.min(1, (16 - left) / 3) : 0;
+        ctx.globalAlpha = Math.max(0, a); ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+        ctx.font = 'italic 34px Georgia, serif'; ctx.fillText(left < 16 ? 'Gracias por la música' : 'Grand', mx, h * 0.57);
+        ctx.font = '15px Georgia, serif'; ctx.fillText(left < 16 ? 'Mac Miller · 1992–2018' : 'Mac Miller', mx, h * 0.57 + 28);
+        ctx.globalAlpha = 1;
+    }
+
+    // FONDOS POR CANCIÓN
+    function drawSongBg(now, pulse, w, h) {
+        const id = currentLevel && currentLevel.id;
+        if (![11, 12, 13, 14, 16].includes(id)) return;
+        const bar = Math.max(0, Math.floor((now - chart.ph) / chart.bar));
+        const power = chart.lv[bar] || 0, scene = power ? 1 + Math.floor(bar / 8) % 2 : 0;
+        const fill = (color, fn) => { ctx.fillStyle = color; ctx.beginPath(); fn(); ctx.fill(); };
+        const line = (color, width, fn) => { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); fn(); ctx.stroke(); };
+        const sky = ctx.createLinearGradient(0, 0, 0, h);
+        ({ 11: ['#02000f', '#140845', '#2a0a5e'], 12: ['#000000', '#2a0000', '#7a0c00'], 13: ['#1b0a45', '#b0207a', '#ff9a4a'], 14: ['#01030c', '#08122e', '#1d2450'], 16: ['#000008', '#050a28', '#0a1640'] }[id]).forEach((c, i) => sky.addColorStop(i / 2, c));
+        ctx.globalAlpha = 1; ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+        const glow = (x, y, r, c, a = 0.4) => {
+            const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+            g.addColorStop(0, c); g.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.globalAlpha = a; ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2); ctx.globalAlpha = 1;
+        };
+        const rect = (c, x, y, a, b) => { ctx.fillStyle = c; ctx.fillRect(x, y, a, b); };
+
+        if (id === 11) {
+            glow(w * 0.2, h * 0.3, w * 0.7, '#ff2da0'); glow(w * 0.9, h * 0.6, w * 0.6, '#00c8ff');
+            for (let i = 0; i < 14; i++) { const x = (i * 149) % w, y = (i * 83) % (h * 0.6), r = 3 + Math.abs(Math.sin(now * 2 + i)) * 7; line('#fff', 1, () => { ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); ctx.moveTo(x, y - r); ctx.lineTo(x, y + r); }); }
+            fill('#ffd9a0', () => ctx.arc(w * 0.18, h * 0.14, w * 0.04, 0, 7));
+            const C = ['#ff2d2d', '#ff8a00', '#ffe600', '#35e52b', '#1f8bff'];
+            for (let i = 0; i < 60; i++) fill('#fff', () => ctx.rect((i * 97) % w, (i * 53 + now * (10 + i % 4 * 8)) % h, 2, 2));
+            fill('#6a4cff', () => ctx.arc(w * 0.76, h * 0.2, w * 0.11, 0, 7));
+            line('#ffb3f0', 4, () => ctx.ellipse(w * 0.76, h * 0.2, w * 0.2, w * 0.04, -0.3, 0, 7));
+            ctx.globalAlpha = 0.55;
+            if (scene === 0) for (let i = 0; i < 5; i++) {
+                const x = (now * 40 + i * w / 4) % (w + 160) - 80, y = h * (0.12 + i * 0.11);
+                line(C[i], 3, () => { ctx.moveTo(x, y); ctx.lineTo(x - 70, y - 22); });
+            }
+            if (scene === 1) for (let i = 0; i < 45; i++) {
+                const a = i * 2.4, r = (now * 260 + i * 67) % h;
+                line(C[i % 5], 3, () => { ctx.moveTo(w / 2 + Math.cos(a) * r, h * 0.35 + Math.sin(a) * r); ctx.lineTo(w / 2 + Math.cos(a) * r * 1.18, h * 0.35 + Math.sin(a) * r * 1.18); });
+            }
+            if (scene === 2) for (let i = 0; i < 6; i++) line(C[i % 5], 5 + pulse * 6, () => ctx.arc(w / 2, h * 0.35, (now * 90 + i * w * 0.18) % (w * 1.08), 0, 7));
+            for (let i = 0; i < 20; i++) {
+                const bh = h * (0.05 + 0.1 * Math.abs(Math.sin(now * 3 + i * 1.7)) + pulse * 0.06 * power);
+                fill(C[i % 5], () => ctx.rect(i * w / 20 + 1, h - bh, w / 20 - 2, bh));
+            }
+            for (let i = 0; i < 18; i++) { const bw = w / 16, bh = h * (0.04 + (i * 7 % 6) * 0.022); rect('#120a3a', i * bw, h * 0.86 - bh, bw - 3, bh + h * 0.14); for (let k = 1; k * 11 < bh; k++) if ((i + k + Math.floor(now * 2)) % 4 === 0) rect(C[i % 5], i * bw + 4, h * 0.86 - k * 11, bw - 11, 3); }
+            line('#7df3ff', 2, () => { for (let x = 0; x <= w; x += 8) ctx.lineTo(x, h * 0.55 + Math.sin(x * 0.05 + now * 6) * Math.sin(x * 0.013 + now) * (8 + pulse * 22 * power)); });
+            for (let i = 0; i < 8; i++) { const x = (i * 131 + now * 14) % (w + 60) - 30, y = h * (0.1 + (i * 37 % 40) / 100); fill('#6d5a8c', () => ctx.ellipse(x, y, 4 + i % 4 * 2, 3 + i % 3, now + i, 0, 7)); }
+            const sx = (now * 55) % (w + 200) - 100, sy = h * 0.3 + Math.sin(now * 2) * 14;
+            ctx.globalAlpha = 0.9;
+            fill('#7df3ff', () => ctx.arc(sx, sy - 4, 12, Math.PI, 0));
+            fill('#d9d9ff', () => ctx.ellipse(sx, sy, 30, 8, 0, 0, 7));
+            for (let i = 0; i < 5; i++) rect(['#ff2d2d', '#ffe600', '#1f8bff'][i % 3], sx - 18 + i * 8, sy - 1, 3, 3);
+            for (let i = 0; i < 16; i++) {
+                const x = i * w / 15, y = h - 24 - (i % 3) * 7 - Math.abs(Math.sin(now * currentBPM / 60 * Math.PI + i)) * 5 * power;
+                fill('#05010f', () => { ctx.arc(x, y, 10, 0, 7); ctx.ellipse(x, y + 30, 17, 22, 0, 0, 7); });
+                if (i % 3 === 0) line('#05010f', 5, () => { ctx.moveTo(x + 8, y + 16); ctx.lineTo(x + 20, y - 18); });
+            }
+        } else if (id === 12) {
+            const beats = Math.floor(now * currentBPM / 60);
+            glow(w * 0.5, h * 0.16, w * 0.5, '#ff1500', 0.7);
+            fill('#c41200', () => ctx.arc(w * 0.5, h * 0.16, w * 0.13, 0, 7));
+            fill('#1a0000', () => { ctx.moveTo(0, h * 0.75); for (let i = 0; i <= 12; i++) ctx.lineTo(i * w / 12, h * (i % 2 ? 0.5 + (i % 5) * 0.03 : 0.66)); ctx.lineTo(w, h); ctx.lineTo(0, h); });
+            for (const tx of [0.04, 0.15, 0.78, 0.9]) {
+                rect('#0b0000', w * tx, h * 0.48, w * 0.07, h * 0.4);
+                fill('#0b0000', () => { ctx.moveTo(w * (tx - 0.015), h * 0.48); ctx.lineTo(w * (tx + 0.035), h * 0.4); ctx.lineTo(w * (tx + 0.085), h * 0.48); });
+                for (let i = 0; i < 4; i++) rect(Math.sin(now * 3 + i + tx * 20) > -0.3 ? '#ffb000' : '#5a1a00', w * (tx + 0.025), h * (0.52 + i * 0.07), w * 0.018, h * 0.018);
+            }
+            for (let i = 5; i >= 0; i--) {
+                const r = w * (0.09 + i * 0.075), y = h * 0.42, lit = beats % 6 === i;
+                ctx.globalAlpha = lit ? 0.9 : 0.35;
+                line(lit ? '#ffb000' : '#e00000', lit ? 7 : 4, () => { ctx.moveTo(w / 2 - r, y + r * 1.4); ctx.lineTo(w / 2 - r, y); ctx.arc(w / 2, y, r, Math.PI, 0); ctx.lineTo(w / 2 + r, y + r * 1.4); });
+            }
+            if (scene === 2) for (let k = 0; k < 5; k++) line('#ff1a1a', 3, () => {
+                for (let r = 5; r < w * 0.6; r += 8) { const a = r / 40 + now * 2 + k * 1.26; ctx.lineTo(w / 2 + Math.cos(a) * r, h * 0.42 + Math.sin(a) * r); }
+            });
+            for (let i = 0; i < 3; i++) {
+                const x = w * (0.2 + i * 0.3) + Math.sin(now + i * 2) * 30, y = h * (0.16 + (i % 2) * 0.12) + Math.cos(now * 1.4 + i) * 20, f = Math.sin(now * (6 + power * 3)) * 9;
+                ctx.globalAlpha = 0.9;
+                for (const m of [-1, 1]) {
+                    fill('#8d0000', () => { ctx.moveTo(x, y); ctx.lineTo(x + m * 42, y - 18 - f); ctx.lineTo(x + m * 32, y + 2); ctx.lineTo(x + m * 22, y - 3); ctx.lineTo(x + m * 14, y + 10); });
+                    fill('#ff2a00', () => { ctx.moveTo(x + m * 4, y - 10); ctx.lineTo(x + m * 14, y - 27); ctx.lineTo(x + m * 12, y - 6); });
+                }
+                fill('#120000', () => ctx.arc(x, y, 14, 0, 7));
+                for (const m of [-1, 1]) fill('#ffd000', () => ctx.ellipse(x + m * 5, y - 2, 4, 2, m * 0.4, 0, 7));
+            }
+            for (let i = 0; i < 12; i++) fill('#210000', () => { ctx.moveTo(i * w / 11 - 18, 0); ctx.lineTo(i * w / 11 + 18, 0); ctx.lineTo(i * w / 11, 30 + (i * 29 % 50)); });
+            for (let i = 0; i < 7; i++) { const x = (now * 45 + i * 67) % (w + 80) - 40, y = h * 0.3 + Math.sin(now * 2 + i) * 30 + i * 9, f = Math.sin(now * 12 + i) * 6; line('#000', 3, () => { ctx.moveTo(x - 11, y - f); ctx.quadraticCurveTo(x - 4, y - 5, x, y); ctx.quadraticCurveTo(x + 4, y - 5, x + 11, y - f); }); }
+            for (const x of [w * 0.09, w * 0.91]) line('#300000', 6, () => { ctx.moveTo(x, h * 0.9); ctx.lineTo(x, h * 0.62); ctx.moveTo(x - 17, h * 0.58); ctx.lineTo(x - 17, h * 0.65); ctx.lineTo(x + 17, h * 0.65); ctx.lineTo(x + 17, h * 0.58); ctx.moveTo(x, h * 0.65); ctx.lineTo(x, h * 0.57); });
+            for (let i = 0; i < 9; i++) { const k = (now * 0.7 + i * 0.37) % 1; line('#ffb000', 2, () => ctx.arc((i * 97) % w, h * 0.92 + (i % 3) * 12, 3 + k * 14, Math.PI, 0)); }
+            ctx.globalAlpha = 0.9;
+            for (const cx of [0.03, 0.27, 0.73, 0.97]) {
+                const sw = Math.sin(now * 1.5 + cx * 9) * 16;
+                for (let i = 0; i < 11; i++) line('#4a3636', 3, () => ctx.ellipse(w * cx + sw * i / 11, i * 15, i % 2 ? 3 : 6, 10, 0, 0, 7));
+            }
+            ['#ff6a00', '#d91500', '#6b0000'].forEach((c, k) => {
+                ctx.globalAlpha = 0.85;
+                fill(c, () => {
+                    ctx.moveTo(0, h);
+                    for (let x = 0; x <= w + 12; x += 12) ctx.lineTo(x, h * (0.83 + k * 0.05) - Math.abs(Math.sin(x / 35 + now * (2 + k) + k)) * (14 + power * 14 + pulse * 16));
+                    ctx.lineTo(w, h);
+                });
+            });
+            for (let i = 0; i < 25 + power * 20; i++) fill(i % 2 ? '#ff7a00' : '#ffd000', () => ctx.arc((i * 83) % w + Math.sin(now * 2 + i) * 12, h - (now * (40 + i % 7 * 18) + i * 61) % h, 2 + i % 3, 0, 7));
+        } else if (id === 13) {
+            const hz = h * 0.56, sr = w * 0.3;
+            glow(w / 2, hz - sr * 0.6, sr * 2, '#ffdd66', 0.6);
+            const sun = ctx.createLinearGradient(0, hz - sr * 1.6, 0, hz);
+            sun.addColorStop(0, '#fff27a'); sun.addColorStop(1, '#ff2d8a');
+            fill(sun, () => ctx.arc(w / 2, hz - sr * 0.6, sr * (1 + pulse * 0.04), 0, 7));
+            for (let i = 0; i < 6; i++) rect('#c43a78', 0, hz - i * sr * 0.17 - (now * 6) % (sr * 0.17), w, 6 - i);
+            for (let i = 0; i < 14; i++) {
+                const bh = h * (0.05 + (i * 7 % 5) * 0.028), x = i * w / 14;
+                rect('#1c0838', x, hz - bh, w / 16, bh);
+                for (let k = 1; k < bh / 12; k++) if ((i + k + Math.floor(now)) % 3) rect(i % 2 ? '#00f0ff' : '#ff5fc8', x + 5, hz - k * 12, 4, 4);
+            }
+            rect('#24105c', 0, hz, w, h - hz);
+            for (let i = 0; i < 22; i++) { const y = hz + 5 + i * i * 0.8, len = w * 0.4 * Math.abs(Math.sin(i * 2 + now)); rect(i % 2 ? '#ff6ab0' : '#3ee8ff', w / 2 - len / 2, y, len, 2); }
+            rect('#0d0420', 0, h * 0.85, w, h * 0.15); rect('#ff2d95', 0, h * 0.85, w, 3);
+            for (let i = 0; i < 5; i++) { const x = (i * 170 + now * 9) % (w + 200) - 100; for (const [dx, r] of [[0, 30], [28, 20], [-27, 18]]) glow(x + dx, h * (0.1 + i % 3 * 0.08), r * 1.6, '#ffc1e3', 0.45); }
+            for (let i = 0; i < 6; i++) { const x = (now * 25 + i * 43) % (w + 40) - 20, y = h * 0.2 + (i % 3) * 16 + Math.sin(now + i) * 6, f = Math.sin(now * 8 + i) * 4; line('#3a0d4a', 2, () => { ctx.moveTo(x - 8, y - f); ctx.lineTo(x, y); ctx.lineTo(x + 8, y - f); }); }
+            const bx = w + 80 - (now * 40) % (w + 160);
+            fill('#fff', () => { ctx.moveTo(bx - 30, h * 0.66); ctx.lineTo(bx + 30, h * 0.66); ctx.lineTo(bx + 18, h * 0.675); ctx.lineTo(bx - 22, h * 0.675); });
+            line('#ffffff88', 2, () => { ctx.moveTo(bx + 32, h * 0.672); ctx.lineTo(bx + 90, h * 0.678); });
+            ctx.save(); ctx.font = '22px Bungee, sans-serif'; ctx.textAlign = 'center'; ctx.shadowColor = '#ff2d95'; ctx.shadowBlur = 14; ctx.fillStyle = '#fff';
+            ctx.fillText('90/60/90', w / 2, h * 0.14 + Math.sin(now * 2) * 3); ctx.restore();
+            const cx = (now * 70) % (w + 220) - 110, cy = h * 0.89;
+            glow(cx + 80, cy, 60, '#fff6b0', 0.7);
+            fill('#ff3fa4', () => { ctx.moveTo(cx - 60, cy); ctx.lineTo(cx - 54, cy - 18); ctx.lineTo(cx - 6, cy - 18); ctx.lineTo(cx + 8, cy - 34); ctx.lineTo(cx + 14, cy - 18); ctx.lineTo(cx + 62, cy - 12); ctx.lineTo(cx + 64, cy); });
+            for (const d of [-38, 40]) { fill('#000', () => ctx.arc(cx + d, cy + 2, 12, 0, 7)); fill('#3ee8ff', () => ctx.arc(cx + d, cy + 2, 4, 0, 7)); }
+            for (const [px, top, m] of [[0.08, 0.27, 1], [0.93, 0.32, -1], [0.2, 0.45, 1]]) {
+                const x = w * px, tx = x + m * 34 + Math.sin(now + px * 9) * 6, ty = h * top;
+                line('#12031f', 9, () => { ctx.moveTo(x, h * 0.86); ctx.quadraticCurveTo(x - m * 6, h * 0.6, tx, ty); });
+                for (let i = 0; i < 7; i++) { const a = Math.PI + i * Math.PI / 6, sway = Math.sin(now * 2 + i) * 5 + pulse * 6; line('#12031f', 6, () => { ctx.moveTo(tx, ty); ctx.quadraticCurveTo(tx + Math.cos(a) * 36, ty + Math.sin(a) * 40 - 10, tx + Math.cos(a) * 68, ty + Math.sin(a) * 20 + 22 + sway); }); }
+            }
+        } else if (id === 14) {
+            const hz = h * 0.48, vx = w / 2;
+            const depth = q => hz + q * (h - hz), half = q => 7 + q * w * 0.72;
+            for (let i = 0; i < 60; i++) rect('#fff', (i * 113) % w, (i * 47) % (h * 0.3), 1.5, 1.5);
+            glow(w * 0.8, h * 0.11, 60, '#bcd4ff', 0.8); fill('#eef4ff', () => ctx.arc(w * 0.8, h * 0.11, 18, 0, 7));
+            for (let k = 0; k < 2; k++) for (let i = 0; i < 12; i++) {
+                const bw = w / 9, total = bw * 13.2, x = (((i * bw * 1.1 - now * (5 + k * 8)) % total) + total) % total - bw;
+                const bh = h * (0.08 + ((i * 5 + k * 3) % 7) * 0.025) * (k ? 0.75 : 1.2);
+                rect(k ? '#0b0f24' : '#171f42', x, hz - bh, bw, bh);
+                for (let y = hz - bh + 8; y < hz - 8; y += 12) for (let c = 5; c < bw - 6; c += 10) if (Math.floor(y * 7 + c * 3 + i) % 5 < 2) rect(k ? '#ffd47a' : '#5a6aa8', x + c, y, 4, 5);
+                if (k && i % 3 === 0) { const col = ['#ff3fd0', '#3ee8ff', '#ffe14d'][i / 3 % 3]; glow(x + bw / 2, hz - bh, 26, col, 0.7); rect(col, x + 4, hz - bh - 5, bw - 8, 5); }
+                else line('#2b3560', 2, () => { ctx.moveTo(x + bw / 2, hz - bh); ctx.lineTo(x + bw / 2, hz - bh - 10); });
+            }
+            rect('#0a0d1c', 0, hz, w, h - hz);
+            fill('#161a2b', () => { ctx.moveTo(vx - half(0), hz); ctx.lineTo(vx + half(0), hz); ctx.lineTo(vx + half(1), h); ctx.lineTo(vx - half(1), h); });
+            glow(vx, hz, w * 0.55, '#ff4fd8', 0.45);
+            for (const m of [-1, 1]) line(m < 0 ? '#ffb347' : '#57d6ff', 3, () => { ctx.moveTo(vx + m * half(0), hz); ctx.lineTo(vx + m * half(1), h); });
+            for (let i = 0; i < 10; i++) {
+                const z = (i / 10 + now * (0.22 + power * 0.1)) % 1, q = z * z, q2 = Math.min(1, q + 0.015 + q * 0.12);
+                for (const m of [-0.34, 0.34]) fill('#e8ecff', () => { ctx.moveTo(vx + m * half(q) - q * 3, depth(q)); ctx.lineTo(vx + m * half(q) + q * 3 + 1, depth(q)); ctx.lineTo(vx + m * half(q2) + q2 * 4 + 1, depth(q2)); ctx.lineTo(vx + m * half(q2) - q2 * 4, depth(q2)); });
+                for (const m of [-1, 1]) {
+                    const x = vx + m * half(q) * 1.12, y = depth(q), top = y - 26 - q * 230, lx = x - m * (6 + q * 34);
+                    line('#3a4468', 1 + q * 6, () => { ctx.moveTo(x, y); ctx.lineTo(x, top); ctx.lineTo(lx, top); });
+                    glow(lx, top, 9 + q * 55, m < 0 ? '#ffb347' : '#57d6ff', 0.9);
+                    glow(x - m * q * 30, y, 5 + q * 45, m < 0 ? '#ffb347' : '#57d6ff', 0.3);
+                }
+            }
+            for (const [off, lane, speed] of [[0.1, 0.66, 0.09], [0.6, 0, 0.06], [0.3, -0.66, -0.3]]) {
+                const z = (((off + now * speed) % 1) + 1) % 1, q = z * z, x = vx + lane * half(q), y = depth(q), cw = 6 + q * 80, col = speed < 0 ? '#fff6c8' : '#ff2a3c';
+                fill('#05060d', () => { ctx.rect(x - cw / 2, y - cw * 0.42, cw, cw * 0.34); ctx.rect(x - cw * 0.32, y - cw * 0.66, cw * 0.64, cw * 0.28); });
+                for (const m of [-1, 1]) { glow(x + m * cw * 0.34, y - cw * 0.24, 3 + cw * 0.24, col, 1); rect('#000', x + m * cw * 0.36 - cw * 0.08, y - cw * 0.09, cw * 0.16, cw * 0.12); }
+            }
+            for (let i = 0; i < 40; i++) { const x = (i * 71) % w, y = (i * 137 + now * 500) % h; line('#9fc4ff55', 1, () => { ctx.moveTo(x, y); ctx.lineTo(x - 4, y + 14); }); }
+        } else {
+            glow(w * 0.15, h * 0.25, w * 0.8, '#6a2cff'); glow(w * 0.9, h * 0.45, w * 0.6, '#00b3a4');
+            for (let i = 0; i < 90; i++) rect('#fff', (i * 137 + now * (2 + i % 3 * 3)) % w, (i * 79) % h, 1 + (i % 7 === 0), 1 + (i % 7 === 0));
+            const px = w / 2, py = h * 0.62, r = w * 0.34;
+            glow(px, py, r * 1.6 + pulse * 30, '#4fd8ff', 0.8);
+            const pg = ctx.createRadialGradient(px - r * 0.4, py - r * 0.4, 0, px, py, r);
+            pg.addColorStop(0, '#5fd0ff'); pg.addColorStop(0.6, '#1554b8'); pg.addColorStop(1, '#04102e');
+            fill(pg, () => ctx.arc(px, py, r, 0, 7));
+            ctx.save(); ctx.clip();
+            ctx.globalAlpha = 0.65;
+            for (let i = 0; i < 9; i++) { const x = px - r * 1.5 + (i * r * 0.55 + now * 12) % (r * 3); fill(i % 3 ? '#2fae7a' : '#e8f6ff', () => ctx.ellipse(x, py + Math.sin(i * 4) * r * 0.7, r * 0.25, r * (i % 3 ? 0.14 : 0.04), i, 0, 7)); }
+            ctx.restore();
+            if (power) for (let i = 0; i < 3; i++) { ctx.globalAlpha = 0.4; line('#8ff0ff', 2, () => ctx.arc(px, py, r + (now * 60 + i * 40) % 120, 0, 7)); }
+            ctx.globalAlpha = 1;
+            fill('#cfd6e6', () => ctx.arc(px + Math.cos(now * 0.2 + 3) * r * 1.6, py - r * 1.1 + Math.sin(now * 0.2) * 20, r * 0.13, 0, 7));
+            for (let i = 0; i < 40; i++) { const x = ((i * 47) % 100 / 100 - 0.5) * r * 1.5, y = ((i * 31) % 100 / 100 - 0.5) * r * 1.5; if (x * x + y * y < r * r * 0.7 && x > 0) rect('#ffd47a', px + x, py + y, 2, 2); }
+            const ix = (now * 18) % (w + 120) - 60, iy = h * 0.17;
+            rect('#d9e2ff', ix - 8, iy - 6, 16, 12); for (const m of [-1, 1]) { rect('#2f6bd8', ix + m * 26 - 14, iy - 8, 28, 16); line('#d9e2ff', 1, () => { ctx.moveTo(ix, iy); ctx.lineTo(ix + m * 40, iy); }); }
+            line('#9fd8ff55', 1, () => { for (let i = 0; i < 7; i++) ctx.lineTo(w * (0.08 + i * 0.07), h * (0.07 + Math.abs(Math.sin(i * 2.3)) * 0.1)); });
+            const a = now * 0.5, ax = px + Math.cos(a) * r * 1.3, ay = py + Math.sin(a) * r * 1.3;
+            line('#ffffff44', 1, () => ctx.ellipse(px, py, r * 1.3, r * 1.3, 0, a - 1.4, a));
+            ctx.save(); ctx.translate(ax, ay); ctx.rotate(now * 0.8);
+            rect('#8d99b5', -13, -9, 26, 22); rect('#f4f6ff', -9, -10, 18, 24);
+            line('#f4f6ff', 6, () => { ctx.moveTo(-9, -5); ctx.lineTo(-21, -13); ctx.moveTo(9, -5); ctx.lineTo(20, 4); ctx.moveTo(-5, 13); ctx.lineTo(-10, 27); ctx.moveTo(5, 13); ctx.lineTo(12, 26); });
+            fill('#f4f6ff', () => ctx.arc(0, -18, 11, 0, 7)); fill('#ffb03a', () => ctx.ellipse(1, -18, 7, 6, 0, 0, 7));
+            ctx.restore();
+            const sh = (now % 5) / 1.2;
+            if (sh < 1) line('#fff', 2, () => { ctx.moveTo(w * sh, h * (0.08 + sh * 0.15)); ctx.lineTo(w * sh - 45, h * (0.06 + sh * 0.15)); });
+        }
+        if (fireLv) { ctx.globalAlpha = 0.25; ctx.fillStyle = FIRE[fireLv][1]; ctx.fillRect(0, 0, w, h); }
+        ctx.globalAlpha = 1;
     }
 
     function showLoading() {
@@ -1024,7 +1256,7 @@
     }
 
     function songTime() {
-        return audioCtx.currentTime - startTime - Math.min(audioCtx.outputLatency || 0, 0.3);
+        return audioCtx.currentTime - startTime;
     }
 
     function beep(f, dur, type = 'square', delay = 0, end) {
@@ -1067,7 +1299,6 @@
         score = 0; combo = 0; hitsCount = 0; missesCount = 0; 
         isPlaying = true; isPaused = false;
         calmFire();
-        prepareLyrics();
         document.getElementById('hud').style.display = 'block';
         document.getElementById('score-display').innerText = 0;
         document.getElementById('progress-bar-fill').style.width = "0%";
@@ -1102,6 +1333,7 @@
 
     function resumeGame() {
         if (counting) return;
+        goFull();
         counting = true;
         document.getElementById('menu-pause').classList.add('hidden');
         startCountdown(() => {
@@ -1185,7 +1417,7 @@
         score = Math.max(0, score - 1);
         showFeedback("MISS", "#f00");
 
-        if(missesCount >= MAX_MISSES) {
+        if(!practice && missesCount >= MAX_MISSES) {
             triggerGameOver();
         }
     }
@@ -1260,8 +1492,8 @@
         }
         ctx.stroke();
         ctx.globalAlpha = 1;
+        drawSongBg(now, pulse, w, h);
         drawFire();
-        drawLyrics(now);
     }
 
     function loop() {
@@ -1304,39 +1536,24 @@
                 showFeedback("¡COMPLETA!", currentTheme);
                 return;
             }
-            const y = n.holding ? HIT_LINE_Y : HIT_LINE_Y - (n.time - now) * noteSpeed;
+            const y = n.holding ? HIT_LINE_Y : HIT_LINE_Y - (scrollAt(n.time) - scrollAt(now)) * noteSpeed;
             if(y > canvas.height && !n.missed && !n.holding) {
                 n.missed = true;
                 registerMiss();
             }
-            if(y > -50 - (n.dur || 0) * noteSpeed && y < canvas.height + 50) {
+            if(y > -50 - (n.dur || 0) * noteSpeed * 1.4 && y < canvas.height + 50) {
                 const x = n.lane * LANE_WIDTH + (LANE_WIDTH/2);
+                const tint = currentLevel && currentLevel.colors ? currentLevel.colors[n.lane] : currentTheme;
                 if (n.dur) {
-                    const end = HIT_LINE_Y - (n.time + n.dur - now) * noteSpeed;
+                    const end = HIT_LINE_Y - (scrollAt(n.time + n.dur) - scrollAt(now)) * noteSpeed;
                     ctx.globalAlpha = n.holding ? 0.9 : 0.55;
-                    ctx.fillStyle = currentTheme;
+                    ctx.fillStyle = tint;
                     ctx.fillRect(x - LANE_WIDTH * 0.17, end, LANE_WIDTH * 0.34, y - end);
                     ctx.globalAlpha = 1;
                 }
-                const g = ctx.createLinearGradient(0, y - 28, 0, y + 28);
-                g.addColorStop(0, '#fff'); g.addColorStop(1, currentTheme);
-                ctx.fillStyle = g; ctx.shadowColor = currentTheme; ctx.shadowBlur = 20;
-                ctx.beginPath();
-                if (noteShape === 'circle') ctx.arc(x, y, 28, 0, Math.PI * 2);
-                else if (noteShape === 'diamond') { ctx.moveTo(x, y - 30); ctx.lineTo(x + 30, y); ctx.lineTo(x, y + 30); ctx.lineTo(x - 30, y); }
-                else { const hw = LANE_WIDTH * 0.4; ctx.roundRect ? ctx.roundRect(x - hw, y - 22, hw * 2, 44, 14) : ctx.rect(x - hw, y - 22, hw * 2, 44); }
-                ctx.fill();
-                ctx.shadowBlur = 0;
+                drawTile(x, y, tint);
             }
         });
-
-        // difícil: "apagón" que tapa las notas a mitad de camino
-        const beat = 60 / currentBPM;
-        if (difficultyMode === 'hard' && now % (beat * 16) > beat * 12) {
-            const fog = ctx.createLinearGradient(0, canvas.height * 0.2, 0, canvas.height * 0.62);
-            fog.addColorStop(0, 'rgba(0,0,0,0)'); fog.addColorStop(0.35, '#000'); fog.addColorStop(0.75, '#000'); fog.addColorStop(1, 'rgba(0,0,0,0)');
-            ctx.fillStyle = fog; ctx.fillRect(0, canvas.height * 0.2, canvas.width, canvas.height * 0.42);
-        }
 
         if(now > audioBuffer.duration + 1) {
             showGrade();
@@ -1349,7 +1566,7 @@
             document.getElementById('final-rival-score').innerText = rivalScore;
 
             if (currentLevel) {
-                const oldRecord = parseInt(localStorage.getItem(`goopu_hs2_${currentLevel.id}`) || "0");
+                const oldRecord = practice ? Infinity : parseInt(localStorage.getItem(`goopu_hs2_${currentLevel.id}`) || "0");
                 if (score > oldRecord) {
                     localStorage.setItem(`goopu_hs2_${currentLevel.id}`, score);
                     document.getElementById('new-record-badge').classList.remove('hidden');
@@ -1369,7 +1586,7 @@
         const blobs = Array.from({ length: 22 }, (_, i) => ({ x: Math.random(), y: Math.random(), r: 10 + Math.random() * 45, v: 0.015 + Math.random() * 0.04, i }));
         function draw(ms) {
             requestAnimationFrame(draw);
-            const off = breaking || (isPlaying && (!isPaused || counting));
+            const off = vizOn || breaking || (isPlaying && (!isPaused || counting));
             c.style.display = off ? 'none' : 'block';
             if (off) return;
             const t = still ? 0 : ms / 1000, w = c.width = innerWidth, h = c.height = innerHeight;
